@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Analisador de Estoque</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { background-color: #f8f9fa; padding-bottom: 100px; }
+        .container { max-width: 900px; }
+        .card { border-radius: 10px; transition: border-color 0.3s; }
+        .card-header { background-color: #0d6efd; color: white; font-weight: bold; }
+        .flash-message { margin-top: 1rem; }
+        .grade-estoque { width: 100%; text-align: center; }
+        .grade-estoque th, .grade-estoque td { vertical-align: middle; padding: 0.4rem 0.5rem; }
+        .grade-estoque thead { font-weight: bold; color: #495057; }
+        .grade-estoque td:first-child, .grade-estoque th:first-child { text-align: left; font-weight: bold; min-width: 100px; }
+        .grade-estoque td:last-child, .grade-estoque th:last-child { text-align: right; font-weight: bold; min-width: 80px; }
+        /* Estilo para a linha de rodapé */
+        .grade-estoque tfoot td { font-weight: bold; border-top: 2px solid #dee2e6; }
+        #grandTotalContainer { position: fixed; bottom: 20px; right: 20px; background-color: white; border: 1px solid #dee2e6; border-radius: 10px; padding: 1rem; box-shadow: 0 4px 8px rgba(0,0,0,0.1); z-index: 1000; display: none; }
+        #grandTotalContainer h5 { margin-bottom: 0.5rem; color: #0d6efd; }
+        #grandTotalValue { font-size: 1.5rem; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <div class="container mt-5">
+        <div class="row">
+            <div class="col-md-6 mb-4"><div class="card shadow-sm h-100"><div class="card-header text-center">1. Estoque Myrp</div><div class="card-body"><form method="post" enctype="multipart/form-data"><input type="hidden" name="source_type" value="myrp"><div class="input-group"><input type="file" class="form-control" name="file" accept=".xlsx" required><button class="btn btn-primary" type="submit">Processar</button></div></form></div></div></div>
+            <div class="col-md-6 mb-4"><div class="card shadow-sm h-100"><div class="card-header text-center">2. Estoque BI</div><div class="card-body"><form method="post" enctype="multipart/form-data"><input type="hidden" name="source_type" value="bi"><div class="input-group"><input type="file" class="form-control" name="file" accept=".xlsx" required><button class="btn btn-primary" type="submit">Processar</button></div></form></div></div></div>
+        </div>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}{% for category, message in messages %}<div class="alert alert-info flash-message" role="alert">{{ message | safe }}</div>{% endfor %}{% endif %}
+        {% endwith %}
+
+        {% if boxes_data %}
+            <div class="card mb-4 bg-light"><div class="card-body text-center"><p class="mb-2">Dados carregados. Para analisar um novo arquivo, limpe a importação atual.</p><a href="/" class="btn btn-secondary">Limpar Importação e Recomeçar</a></div></div>
+            <div class="card mb-4"><div class="card-header">Filtros e Ações</div><div class="card-body"><div class="row g-2"><div class="col-md-4"><input type="text" class="form-control form-control-sm filter-input" placeholder="Referência..." data-filter="referencia"></div><div class="col-md-8"><input type="text" class="form-control form-control-sm filter-input" placeholder="Descrição do Produto..." data-filter="descricao"></div><div class="col-12"><input type="text" class="form-control form-control-sm filter-input" placeholder="Tamanho..." data-filter="tamanho"></div><div class="col-md-4"><select class="form-select form-select-sm filter-input" data-filter="grupo"><option value="">Todos os Grupos</option>{% for option in filter_options.grupo %}<option value="{{ option }}">{{ option }}</option>{% endfor %}</select></div><div class="col-md-4"><select class="form-select form-select-sm filter-input" data-filter="subgrupo"><option value="">Todos os Subgrupos</option>{% for option in filter_options.subgrupo %}<option value="{{ option }}">{{ option }}</option>{% endfor %}</select></div><div class="col-md-4"><select class="form-select form-select-sm filter-input" data-filter="categoria"><option value="">Todas as Categorias</option>{% for option in filter_options.categoria %}<option value="{{ option }}">{{ option }}</option>{% endfor %}</select></div><div class="col-md-4"><select class="form-select form-select-sm filter-input" data-filter="subcategoria"><option value="">Todas as Subcategorias</option>{% for option in filter_options.subcategoria %}<option value="{{ option }}">{{ option }}</option>{% endfor %}</select></div><div class="col-md-4"><select class="form-select form-select-sm filter-input" data-filter="colecao"><option value="">Todas as Coleções</option>{% for option in filter_options.colecao %}<option value="{{ option }}">{{ option }}</option>{% endfor %}</select></div><div class="col-md-4"><select class="form-select form-select-sm filter-input" data-filter="genero"><option value="">Todos os Gêneros</option>{% for option in filter_options.genero %}<option value="{{ option }}">{{ option }}</option>{% endfor %}</select></div></div><hr><div class="d-grid"><button id="highlightButton" class="btn btn-outline-danger">Destacar Grade Furada</button></div></div></div>
+
+            <div id="resultsContainer">
+                {% for box in boxes_data %}
+                <div class="card mb-4 reference-box" {% for key, value in box.filtros.items() %}data-{{ key }}="{{ value }}"{% endfor %}>
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <span>{{ box.titulo | safe }}</span>
+                        <input type="text" class="form-control form-control-sm color-filter-local" placeholder="Filtrar cor..." style="width: 150px;">
+                    </div>
+                    <div class="card-body table-responsive"><table class="grade-estoque">
+                        <thead><tr>{% for header in box.cabecalhos %}<th>{{ header }}</th>{% endfor %}</tr></thead>
+                        <tbody>{% for linha in box.linhas %}<tr>{% for celula in linha %}<td>{{ celula }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+                        <tfoot><tr>{% for celula in box.rodape %}<td>{{ celula }}</td>{% endfor %}</tr></tfoot>
+                    </table></div>
+                </div>
+                {% endfor %}
+            </div>
+        {% endif %}
+    </div>
+
+    <div id="grandTotalContainer"><h5>Total Geral de Peças</h5><span id="grandTotalValue">0</span></div>
+
+    <script>
+        // --- !! NOVA FUNÇÃO PARA ATUALIZAR O RODAPÉ DE UM BOX !! ---
+        function updateBoxFooter(boxElement) {
+            const footerRow = boxElement.querySelector('tfoot tr');
+            if (!footerRow) return;
+
+            const footerCells = footerRow.querySelectorAll('td');
+            const visibleBodyRows = boxElement.querySelectorAll('tbody tr:not([style*="display: none"])');
+            const numColumns = footerCells.length;
+            const columnSums = Array(numColumns).fill(0);
+
+            visibleBodyRows.forEach(row => {
+                const cells = row.querySelectorAll('td');
+                for (let i = 1; i < numColumns; i++) { // Começa do 1 para ignorar a coluna de cor
+                    columnSums[i] += parseInt(cells[i].textContent, 10) || 0;
+                }
+            });
+
+            for (let i = 1; i < numColumns; i++) {
+                footerCells[i].textContent = columnSums[i];
+            }
+        }
+
+        // Função para atualizar o total geral
+        function updateGrandTotal() { /* ... (código existente, sem alteração) ... */ }
+        
+        // Lógica dos filtros globais
+        if (document.querySelector('.filter-input')) {
+            const filterInputs = document.querySelectorAll('.filter-input');
+            const referenceBoxes = document.querySelectorAll('.reference-box');
+            function applyFilters() {
+                // ... (código existente)
+                updateGrandTotal(); 
+            }
+            filterInputs.forEach(input => { input.addEventListener('input', applyFilters); });
+        }
+
+        // Lógica do botão de destaque
+        if (document.getElementById('highlightButton')) { /* ... (código existente, sem alteração) ... */ }
+
+        // Lógica do filtro de cor local
+        const localColorFilters = document.querySelectorAll('.color-filter-local');
+        localColorFilters.forEach(input => {
+            input.addEventListener('keyup', () => {
+                const filterText = input.value.toUpperCase();
+                const parentBox = input.closest('.reference-box');
+                const rows = parentBox.querySelectorAll('tbody tr');
+                rows.forEach(row => {
+                    const colorCell = row.querySelector('td:first-child');
+                    if (colorCell) {
+                        const colorText = colorCell.textContent.toUpperCase();
+                        if (colorText.indexOf(filterText) > -1) { row.style.display = ""; } else { row.style.display = "none"; }
+                    }
+                });
+                updateBoxFooter(parentBox); // <-- ATUALIZA O RODAPÉ DO BOX
+                updateGrandTotal(); // ATUALIZA O TOTAL GERAL
+            });
+        });
+
+        document.addEventListener('DOMContentLoaded', () => {
+            if (document.querySelectorAll('.reference-box').length > 0) { updateGrandTotal(); }
+        });
+    </script>
+    
+    <script>
+        function updateGrandTotal(){const container=document.getElementById("grandTotalContainer");if(!container)return;let grandTotal=0;const visibleBoxes=document.querySelectorAll('.reference-box:not([style*="display: none"])');visibleBoxes.forEach(box=>{const visibleRows=box.querySelectorAll('tbody tr:not([style*="display: none"])');visibleRows.forEach(row=>{const totalCell=row.querySelector("td:last-child");if(totalCell){grandTotal+=parseInt(totalCell.textContent,10)||0}})});document.getElementById("grandTotalValue").textContent=grandTotal;container.style.display=document.querySelectorAll(".reference-box").length>0?"block":"none"}if(document.querySelector(".filter-input")){const filterInputs=document.querySelectorAll(".filter-input");const referenceBoxes=document.querySelectorAll(".reference-box");function applyFilters(){const activeFilters={};filterInputs.forEach(input=>{if(input.value){activeFilters[input.dataset.filter]=input.value.toUpperCase()}});referenceBoxes.forEach(box=>{let isMatch=true;for(const key in activeFilters){const filterValue=activeFilters[key];const boxData=box.dataset[key]||"";if(boxData.indexOf(filterValue)===-1){isMatch=false;break}}box.style.display=isMatch?"":"none"});updateGrandTotal()}filterInputs.forEach(input=>{input.addEventListener("input",applyFilters)})}if(document.getElementById("highlightButton")){const highlightButton=document.getElementById("highlightButton");const referenceBoxes=document.querySelectorAll(".reference-box");highlightButton.addEventListener("click",()=>{const isActivating=!highlightButton.classList.contains("active");highlightButton.classList.toggle("active");highlightButton.classList.toggle("btn-danger");highlightButton.classList.toggle("btn-outline-danger");highlightButton.textContent=isActivating?"Remover Destaques":"Destacar Grade Furada";referenceBoxes.forEach(box=>{if(!isActivating){box.classList.remove("border-danger","border-3");return}let hasBrokenGrade=false;const rows=box.querySelectorAll("tbody tr");rows.forEach(row=>{const cells=row.querySelectorAll("td");for(let i=1;i<cells.length-1;i++){if(cells[i].textContent.trim()==="0"){hasBrokenGrade=true;break}}});if(hasBrokenGrade){box.classList.add("border-danger","border-3")}else{box.classList.remove("border-danger","border-3")}})})};
+    </script>
+</body>
+</html>
